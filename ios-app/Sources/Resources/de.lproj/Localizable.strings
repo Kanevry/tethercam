@@ -41,6 +41,7 @@
 "diag.fps" = "fps";
 "diag.kbps" = "kbit/s";
 "diag.port" = "Port";
+"diag.wifiIp" = "WLAN-IP";
 "diag.angle" = "Winkel";
 "diag.residual" = "Restfehler";
 "diag.dropped" = "verworfen";

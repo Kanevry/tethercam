@@ -12,7 +12,7 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(state.extensionState.label, systemImage: extensionSymbol)
             Label(cameraLabel, systemImage: "video")
-            Label(linkLabel, systemImage: "iphone")
+            Label(linkLabel, systemImage: linkSymbol)
             Label("\(state.status.resolution)  \(String(format: "%.1f", state.status.fps)) fps",
                   systemImage: "rectangle.dashed")
             if let flowLabel {
@@ -60,6 +60,59 @@ struct MenuBarView: View {
             Divider()
             // #33: maintenance actions move off the top level — the overview
             // shows status plus the two things a user opens daily.
+            Menu("Connection: \(state.connectionMode.label)") {
+                ForEach(AppState.ConnectionMode.allCases) { mode in
+                    Button {
+                        state.setConnectionMode(mode)
+                    } label: {
+                        if state.connectionMode == mode {
+                            Label(mode.label, systemImage: "checkmark")
+                        } else {
+                            Text(mode.label)
+                        }
+                    }
+                }
+                if state.connectionMode != .usb {
+                    Divider()
+                    if state.discoveredWifiDevices.isEmpty {
+                        Text("No iPhone found on Wi-Fi")
+                    } else {
+                        Button {
+                            state.selectWifiDevice(nil)
+                        } label: {
+                            if state.selectedWifiDevice == nil {
+                                Label("Any Wi-Fi iPhone (automatic)", systemImage: "checkmark")
+                            } else {
+                                Text("Any Wi-Fi iPhone (automatic)")
+                            }
+                        }
+                        ForEach(state.discoveredWifiDevices) { dev in
+                            Button {
+                                state.selectWifiDevice(dev.name)
+                            } label: {
+                                let label = "\(dev.name) (\(dev.host))"
+                                if state.selectedWifiDevice == dev.name {
+                                    Label(label, systemImage: "checkmark")
+                                } else {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    }
+                    Divider()
+                    Button(state.manualWifiHost.isEmpty
+                           ? "Connect by IP address…"
+                           : "Manual IP: \(state.manualWifiHost)…") {
+                        promptManualWifiHost()
+                    }
+                    if !state.manualWifiHost.isEmpty {
+                        Button("Clear manual IP") {
+                            state.setManualWifiHost("")
+                        }
+                    }
+                }
+            }
+            .fixedSize()
             Menu("Camera extension") {
                 if case .activatedNoDevice = state.extensionState {
                     Button(OnboardingStrings.restartExtensionButton) { state.restartExtension() }
@@ -129,6 +182,22 @@ struct MenuBarView: View {
         state.removeExtension()
     }
 
+    private func promptManualWifiHost() {
+        let alert = NSAlert()
+        alert.messageText = "Connect to iPhone over Wi-Fi"
+        alert.informativeText = "Enter the iPhone's IP address (shown in TetherCam Settings > Diagnostics on the iPhone). Port 7878 is used unless you append :PORT."
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Cancel")
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        input.placeholderString = "e.g. 192.168.1.42"
+        input.stringValue = state.manualWifiHost
+        alert.accessoryView = input
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        alert.window.initialFirstResponder = input
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        state.setManualWifiHost(input.stringValue)
+    }
+
     /// The one sentence that replaces the drop counter: idle, flowing, or nothing.
     private var flowLabel: String? {
         if state.status.noConsumer {
@@ -144,12 +213,25 @@ struct MenuBarView: View {
         state.status.noConsumer ? "pause.circle" : "arrow.right.circle"
     }
 
+    private var linkSymbol: String {
+        switch state.status.transport {
+        case .wifi: return "wifi"
+        case .usb, .none: return "iphone"
+        }
+    }
+
     private var linkLabel: String {
+        let via = state.status.transport.map { " (\($0.label))" } ?? ""
         switch state.status.link {
-        case .noDevice: return "No iPhone connected"
+        case .noDevice:
+            switch state.connectionMode {
+            case .auto: return "No iPhone connected (USB or Wi-Fi)"
+            case .usb: return "No iPhone connected (USB)"
+            case .wifi: return "No iPhone found on Wi-Fi"
+            }
         case .waiting: return "Waiting for the TetherCam app on the iPhone"
-        case .starting: return "Connecting to iPhone"
-        case .streaming: return "Streaming from iPhone"
+        case .starting: return "Connecting to iPhone\(via)"
+        case .streaming: return "Streaming from iPhone\(via)"
         case .incompatible: return "iPhone app version incompatible"
         case .busy: return "iPhone is busy with another receiver"
         }

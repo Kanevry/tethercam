@@ -32,11 +32,14 @@ public struct PipelineStatus: Equatable, @unchecked Sendable {
     /// disconnected (see `CMIOSink.queueCapacity`; it may exceed the contract's
     /// requested `sinkQueueDepth`).
     public var sinkQueueCapacity: Int
+    /// Active physical transport (`.usb` or `.wifi`), or `nil` while disconnected.
+    public var transport: TransportKind?
 
     public init(link: LinkState = .noDevice, camera: CameraStatus = .extensionMissing,
                 resolution: String = "-", fps: Double = 0,
                 received: UInt64 = 0, pushed: UInt64 = 0, dropped: UInt64 = 0,
-                noConsumer: Bool = false, sinkQueueCapacity: Int = 0) {
+                noConsumer: Bool = false, sinkQueueCapacity: Int = 0,
+                transport: TransportKind? = nil) {
         self.link = link
         self.camera = camera
         self.resolution = resolution
@@ -46,6 +49,7 @@ public struct PipelineStatus: Equatable, @unchecked Sendable {
         self.dropped = dropped
         self.noConsumer = noConsumer
         self.sinkQueueCapacity = sinkQueueCapacity
+        self.transport = transport
     }
 
     /// One-line form used by `--headless` and the tests:
@@ -55,7 +59,8 @@ public struct PipelineStatus: Equatable, @unchecked Sendable {
     public var line: String {
         "link=\(link.shortName) camera=\(camera.shortName) res=\(resolution) "
             + "fps=\(String(format: "%.1f", fps)) received=\(received) pushed=\(pushed) "
-            + "dropped=\(dropped) no-consumer=\(noConsumer)"
+            + "dropped=\(dropped) no-consumer=\(noConsumer) "
+            + "transport=\(transport?.rawValue ?? "none")"
     }
 }
 
@@ -178,6 +183,9 @@ public final class CameraPipeline: @unchecked Sendable {
         config.clientVersion = clientVersion
         receiver = Receiver(config: config)
         receiver.onLog = { [weak self] line in self?.onLog?("receiver: \(line)") }
+        receiver.onTransport = { [weak self] kind in
+            self?.update { $0.transport = kind }
+        }
         receiver.onState = { [weak self] st in
             guard let self else { return }
             self.update { $0.link = st; if st != .streaming { $0.fps = 0 } }
@@ -241,7 +249,7 @@ public final class CameraPipeline: @unchecked Sendable {
         receiver.stop()
         sink.disconnect()
         lock.withLock { idleDetector.reset() }
-        update { $0.link = .noDevice; $0.fps = 0; $0.noConsumer = false; $0.sinkQueueCapacity = 0 }
+        update { $0.link = .noDevice; $0.fps = 0; $0.noConsumer = false; $0.sinkQueueCapacity = 0; $0.transport = nil }
     }
 
     // MARK: - Sink

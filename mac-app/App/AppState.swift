@@ -5,6 +5,7 @@
 import Combine
 import Foundation
 import OSLog
+import Security
 import ServiceManagement
 import TetherCamContract
 import TetherCamCore
@@ -24,6 +25,25 @@ final class AppState: ObservableObject {
 
     /// UserDefaults key for the update-check opt-out. Absent means on.
     static let automaticUpdateCheckKey = "checkForUpdatesAutomatically"
+    /// UserDefaults keys for USB / Wi-Fi connection preferences.
+    static let connectionModeKey = "connectionMode"
+    static let selectedWifiDeviceKey = "selectedWifiDevice"
+    static let manualWifiHostKey = "manualWifiHost"
+
+    enum ConnectionMode: String, CaseIterable, Identifiable {
+        case auto
+        case usb
+        case wifi
+
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .auto: return "Automatic (USB + Wi-Fi)"
+            case .usb: return "USB only"
+            case .wifi: return "Wi-Fi only"
+            }
+        }
+    }
 
     enum ExtensionState: Equatable {
         case notInstalled
@@ -94,6 +114,11 @@ final class AppState: ObservableObject {
     /// True while a forced check is in flight, so the menu item can say so.
     @Published var isCheckingForUpdates = false
 
+    @Published var connectionMode: ConnectionMode
+    @Published var selectedWifiDevice: String?
+    @Published var manualWifiHost: String
+    @Published var discoveredWifiDevices: [WiFiDevice] = []
+
     /// HOST:PORT from `--debug-tcp`, nil when the usbmux path is used.
     let debugTCP: String?
     /// `--headless`: no interaction expected, state changes go to stderr.
@@ -117,6 +142,10 @@ final class AppState: ObservableObject {
         } else {
             debugTCP = nil
         }
+        let savedMode = UserDefaults.standard.string(forKey: Self.connectionModeKey)
+        connectionMode = savedMode.flatMap(ConnectionMode.init(rawValue:)) ?? .auto
+        selectedWifiDevice = UserDefaults.standard.string(forKey: Self.selectedWifiDeviceKey)
+        manualWifiHost = UserDefaults.standard.string(forKey: Self.manualWifiHostKey) ?? ""
         if headless {
             report("headless mode, debug-tcp=\(debugTCP ?? "off")")
         }
@@ -135,7 +164,12 @@ final class AppState: ObservableObject {
         refreshLaunchAtLogin()
         // First evaluation of the launch counts as a transition.
         refreshOnboarding(stateChanged: true)
-        if activateOnStart { installExtension() } else { checkExistingExtension() }
+        if activateOnStart && Self.hasSystemExtensionEntitlement() {
+            installExtension()
+        } else {
+            checkExistingExtension()
+        }
+        syncWiFiDiscovery()
         startPipeline()
         checkForUpdatesAtLaunch()
     }
@@ -354,9 +388,20 @@ final class AppState: ObservableObject {
 
     // MARK: - Device presence (#32)
 
-    /// Launch path without an activation request (`--no-activate`): the
-    /// extension may already be `[activated enabled]` from a previous run, and
-    /// still have no camera device.
+    /// True when the running binary carries the `com.apple.developer.system-extension.install`
+    /// entitlement (requires an Xcode/Developer-Portal provisioning profile). CLI builds
+    /// without a profile omit it so `amfid` does not kill the app at launch, and rely on an
+    /// already-installed extension.
+    static func hasSystemExtensionEntitlement() -> Bool {
+        guard let task = SecTaskCreateFromSelf(nil) else { return false }
+        let key = "com.apple.developer.system-extension.install" as CFString
+        guard let val = SecTaskCopyValueForEntitlement(task, key, nil) else { return false }
+        return (val as? Bool) == true
+    }
+
+    /// Launch path without an activation request (`--no-activate`, or CLI build without
+    /// provisioning profile): the extension may already be `[activated enabled]` from a
+    /// previous run, and still have no camera device.
     private func checkExistingExtension() {
         Task { @MainActor [weak self] in
             let listed = await Task.detached { ExtensionInstaller.queryState() }.value
@@ -478,6 +523,62 @@ final class AppState: ObservableObject {
         ExtensionInstaller.openSystemSettings()
     }
 
+    // MARK: - Connection mode (USB / Wi-Fi)
+
+    func setConnectionMode(_ mode: ConnectionMode) {
+        guard connectionMode != mode else { return }
+        connectionMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: Self.connectionModeKey)
+        syncWiFiDiscovery()
+        restartPipeline()
+    }
+
+    func selectWifiDevice(_ name: String?) {
+        selectedWifiDevice = name
+        UserDefaults.standard.set(name, forKey: Self.selectedWifiDeviceKey)
+        if connectionMode == .usb {
+            connectionMode = .wifi
+            UserDefaults.standard.set(ConnectionMode.wifi.rawValue, forKey: Self.connectionModeKey)
+            syncWiFiDiscovery()
+        }
+        restartPipeline()
+    }
+
+    func setManualWifiHost(_ host: String) {
+        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        manualWifiHost = trimmed
+        UserDefaults.standard.set(trimmed, forKey: Self.manualWifiHostKey)
+        if !trimmed.isEmpty && connectionMode == .usb {
+            connectionMode = .wifi
+            UserDefaults.standard.set(ConnectionMode.wifi.rawValue, forKey: Self.connectionModeKey)
+            syncWiFiDiscovery()
+        }
+        restartPipeline()
+    }
+
+    private func syncWiFiDiscovery() {
+        guard debugTCP == nil, !headless else { return }
+        if connectionMode == .usb {
+            WiFiDiscovery.shared.onDevicesChanged = nil
+            WiFiDiscovery.shared.stop()
+            discoveredWifiDevices = []
+        } else {
+            WiFiDiscovery.shared.onDevicesChanged = { [weak self] devs in
+                Task { @MainActor in
+                    self?.discoveredWifiDevices = devs
+                }
+            }
+            WiFiDiscovery.shared.start()
+            discoveredWifiDevices = WiFiDiscovery.shared.devices
+        }
+    }
+
+    private func restartPipeline() {
+        pipeline?.stop()
+        pipeline = nil
+        startPipeline()
+    }
+
     private func startPipeline() {
         let endpoint: Endpoint
         if let debugTCP {
@@ -487,7 +588,19 @@ final class AppState: ObservableObject {
             }
             endpoint = .tcp(host: parsed.host, port: parsed.port)
         } else {
-            endpoint = .usbmux(serial: nil)
+            let manual = Self.parseManualWiFi(manualWifiHost)
+            let wifiHost = manual?.host
+            let wifiPort = manual?.port ?? Endpoint.iucmPort
+            switch connectionMode {
+            case .auto:
+                endpoint = .auto(serial: nil, wifiName: selectedWifiDevice,
+                                 fallbackHost: wifiHost, port: wifiPort)
+            case .usb:
+                endpoint = .usbmux(serial: nil)
+            case .wifi:
+                endpoint = .wifi(name: selectedWifiDevice,
+                                 fallbackHost: wifiHost, port: wifiPort)
+            }
         }
         let pipeline = CameraPipeline(endpoint: endpoint, clientVersion: versionString)
         pipeline.onLog = { [log] line in log.info("\(line)") }
@@ -496,6 +609,15 @@ final class AppState: ObservableObject {
         }
         self.pipeline = pipeline
         pipeline.start()
+    }
+
+    static func parseManualWiFi(_ text: String) -> (host: String, port: UInt16)? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let parsed = parseHostPort(trimmed) {
+            return parsed
+        }
+        return (trimmed, Endpoint.iucmPort)
     }
 
     /// Pure mapping from the installer's request state to what the menu shows.

@@ -41,6 +41,7 @@
 "diag.fps" = "fps";
 "diag.kbps" = "kbit/s";
 "diag.port" = "Port";
+"diag.wifiIp" = "Wi-Fi IP";
 "diag.angle" = "Angle";
 "diag.residual" = "Residual";
 "diag.dropped" = "drop";

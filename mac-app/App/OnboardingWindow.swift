@@ -15,7 +15,7 @@ import TetherCamCore
 /// `NSLocalizedString` pass touches this file only.
 enum OnboardingStrings {
     static let title = "Set up TetherCam"
-    static let subtitle = "Your iPhone becomes a camera in every Mac app — over the cable, no Wi-Fi."
+    static let subtitle = "Your iPhone becomes a camera in every Mac app — over USB cable or Wi-Fi."
 
     static let step1Title = "Move TetherCam to the Applications folder"
     static let step1Body = "macOS installs the camera extension only from /Applications. "
@@ -37,8 +37,9 @@ enum OnboardingStrings {
     static let restartExtensionButton = "Restart camera extension"
 
     static let step3Title = "Connect the iPhone"
-    static let step3Body = "Install TetherCam from the App Store on the iPhone, connect it with the cable "
-        + "and tap Trust on the phone. Keep the app in the foreground — iOS suspends it otherwise."
+    static let step3Body = "Install TetherCam from the App Store on the iPhone. Connect it with a USB "
+        + "cable (tap Trust on the phone) or join the same Wi-Fi network. Keep the app in the "
+        + "foreground — iOS suspends it otherwise."
     static let step3Link = "TetherCam on the App Store"
     static let step3URL = URL(string: "https://apps.apple.com/us/app/tethercam/id6808997521")!
 

@@ -456,6 +456,7 @@ struct SettingsSheet: View {
                         diagRow("diag.fps", String(format: "%.1f", model.stats.fps))
                         diagRow("diag.kbps", String(format: "%.0f", model.stats.kbps))
                         diagRow("diag.port", "\(Int(Iucm.defaultPort))")
+                        diagRow("diag.wifiIp", UsbServer.localWiFiAddress() ?? "-")
                         diagRow("diag.angle", String(format: "%.0f\u{00B0} (m=%.2f)",
                                                     Double(model.capture.orientation.captureAngle),
                                                     Double(model.capture.orientation.confidence)))

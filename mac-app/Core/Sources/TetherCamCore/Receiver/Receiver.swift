@@ -20,6 +20,8 @@ import TetherCamContract
 public final class Receiver: @unchecked Sendable {
 
     public var onState: (@Sendable (LinkState) -> Void)?
+    /// Fires when the active transport changes (`nil` when disconnected).
+    public var onTransport: (@Sendable (TransportKind?) -> Void)?
     /// Fires on every CONFIG whose geometry changed: (width, height, fps).
     public var onConfig: (@Sendable (Int, Int, Int) -> Void)?
     /// Decoded frame (scaled to the contract format when `scaleToContract`) and its
@@ -140,10 +142,12 @@ public final class Receiver: @unchecked Sendable {
                 failures = 0
                 fd = c.fd
                 Transport.tuneSocket(fd, sendTimeoutMs: config.sendTimeoutMs)
+                onTransport?(c.transport)
                 setState(.starting)
-                log("connected to \(c.peer)")
+                log("connected to \(c.peer) via \(c.transport.label)")
                 let outcome = runSession(peer: c.peer)
                 closeSession()
+                onTransport?(nil)
                 switch outcome {
                 case .peerClosed:
                     sleepInterruptible(ms: Int(config.peerClosedDelay * 1000))
