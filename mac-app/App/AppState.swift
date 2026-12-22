@@ -96,6 +96,13 @@ final class AppState: ObservableObject {
         didSet { report(status.line) }
     }
 
+    enum SettingsTab: Hashable {
+        case general
+        case setup
+    }
+
+    @Published var settingsTab: SettingsTab = .general
+
     /// True while the setup guide window should be on screen. `TetherCamApp`
     /// observes it and opens the window; the guide itself clears it.
     @Published var isShowingOnboarding = false
@@ -162,8 +169,6 @@ final class AppState: ObservableObject {
         guard !started else { return }
         started = true
         refreshLaunchAtLogin()
-        // First evaluation of the launch counts as a transition.
-        refreshOnboarding(stateChanged: true)
         if activateOnStart && Self.hasSystemExtensionEntitlement() {
             installExtension()
         } else {
@@ -207,7 +212,15 @@ final class AppState: ObservableObject {
     /// Menu item "Setup guide…": always opens, even on a healthy install.
     func showOnboarding() {
         guard !headless else { return }
+        settingsTab = .setup
         isShowingOnboarding = true
+        OnboardingWindowController.shared.present(state: self)
+    }
+
+    /// Menu item "Settings…": opens the Settings window on the General tab.
+    func showSettings() {
+        guard !headless else { return }
+        settingsTab = .general
         OnboardingWindowController.shared.present(state: self)
     }
 
@@ -405,10 +418,15 @@ final class AppState: ObservableObject {
     private func checkExistingExtension() {
         Task { @MainActor [weak self] in
             let listed = await Task.detached { ExtensionInstaller.queryState() }.value
-            guard let self, let listed, listed.contains("enabled"),
-                  !listed.contains("waiting for user") else { return }
-            self.extensionState = .verifyingDevice
-            self.startDeviceWatch()
+            guard let self else { return }
+            if let listed, listed.contains("enabled"), !listed.contains("waiting for user") {
+                self.extensionState = .verifyingDevice
+                self.startDeviceWatch()
+            } else if let listed, listed.contains("waiting for user") {
+                self.extensionState = .waitingForUser
+            } else {
+                self.refreshOnboarding(stateChanged: true)
+            }
         }
     }
 

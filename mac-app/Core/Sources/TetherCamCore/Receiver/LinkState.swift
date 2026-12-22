@@ -29,7 +29,10 @@ public struct ReceiverConfig: Equatable, Sendable {
     public var width: UInt16 = 1920
     public var height: UInt16 = 1080
     public var fps: UInt16 = 30
-    public var bitrateKbps: UInt32 = 25_000
+    public var bitrateKbps: UInt32 = 20_000
+    /// When true, automatically requests 4K supersampling (3840x2160 @ 35 Mbps)
+    /// over USB and high-bitrate 1080p (1920x1080 @ 20 Mbps) over Wi-Fi.
+    public var adaptiveQuality: Bool = true
     /// Always sent as flags 0: the virtual camera carries no audio (PROTOCOL.md 4.2).
     public var startFlags: UInt8 = 0
     public var helloTimeout: TimeInterval = 5
