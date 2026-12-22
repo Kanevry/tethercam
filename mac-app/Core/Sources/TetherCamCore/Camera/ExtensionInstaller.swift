@@ -133,14 +133,21 @@ public final class ExtensionInstaller: NSObject, OSSystemExtensionRequestDelegat
     /// Line format (tab separated):
     /// `*\t\tTEAMID\tbundle.id (ver/build)\tName\t[state]`
     public static func parseState(from text: String) -> String? {
+        var fallback: String?
         for line in text.split(whereSeparator: \.isNewline) {
             guard line.contains(TetherCamContract.extensionBundleID),
                   let open = line.lastIndex(of: "["),
                   let close = line[open...].firstIndex(of: "]"),
                   close > open else { continue }
-            return String(line[line.index(after: open)..<close])
+            let state = String(line[line.index(after: open)..<close])
+            if state.contains("activated") {
+                return state
+            }
+            if fallback == nil {
+                fallback = state
+            }
         }
-        return nil
+        return fallback
     }
 
     /// Runs `systemextensionsctl list` and parses the TetherCam line.

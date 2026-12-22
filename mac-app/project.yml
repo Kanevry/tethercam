@@ -61,6 +61,7 @@ targets:
         INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.video
         INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright (c) 2026 Bernhard Goetzendorfer. MIT License."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "TetherCam discovers and connects to your iPhone over Wi-Fi."
         INFOPLIST_KEY_NSSystemExtensionUsageDescription: "TetherCam installs a Camera Extension so your iPhone appears as a camera in every Mac app."
 
   TetherCamCamera:

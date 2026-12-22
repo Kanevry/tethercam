@@ -12,6 +12,8 @@
 "hint.firstRun" = "On the Mac, open the TetherCam app (the camera shows up as TetherCam in Zoom, Teams, Meet, FaceTime) or OBS with the TetherCam plugin.";
 "banner.foreground" = "The app has to stay in the foreground.";
 "preview.doubleTapHint" = "Double-tap to switch the camera";
+"preview.blackout" = "Dim screen";
+"preview.blackoutHint" = "Tap anywhere to show preview";
 
 "perm.denied.title" = "Camera access denied";
 "perm.denied.body" = "Without the camera TetherCam cannot send a picture.";
@@ -41,6 +43,7 @@
 "diag.fps" = "fps";
 "diag.kbps" = "kbit/s";
 "diag.port" = "Port";
+"diag.wifiIp" = "Wi-Fi IP";
 "diag.angle" = "Angle";
 "diag.residual" = "Residual";
 "diag.dropped" = "drop";

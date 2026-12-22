@@ -15,7 +15,7 @@ import TetherCamCore
 /// `NSLocalizedString` pass touches this file only.
 enum OnboardingStrings {
     static let title = "Set up TetherCam"
-    static let subtitle = "Your iPhone becomes a camera in every Mac app — over the cable, no Wi-Fi."
+    static let subtitle = "Your iPhone becomes a camera in every Mac app — over USB cable or Wi-Fi."
 
     static let step1Title = "Move TetherCam to the Applications folder"
     static let step1Body = "macOS installs the camera extension only from /Applications. "
@@ -37,8 +37,9 @@ enum OnboardingStrings {
     static let restartExtensionButton = "Restart camera extension"
 
     static let step3Title = "Connect the iPhone"
-    static let step3Body = "Install TetherCam from the App Store on the iPhone, connect it with the cable "
-        + "and tap Trust on the phone. Keep the app in the foreground — iOS suspends it otherwise."
+    static let step3Body = "Install TetherCam from the App Store on the iPhone. Connect it with a USB "
+        + "cable (tap Trust on the phone) or join the same Wi-Fi network. Keep the app in the "
+        + "foreground — iOS suspends it otherwise."
     static let step3Link = "TetherCam on the App Store"
     static let step3URL = URL(string: "https://apps.apple.com/us/app/tethercam/id6808997521")!
 
@@ -98,6 +99,29 @@ struct OnboardingWindow: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
+        Group {
+            switch state.settingsTab {
+            case .general:
+                SettingsGeneralTab()
+            case .setup:
+                setupGuideTab
+            }
+        }
+        .frame(minWidth: 540, minHeight: 500)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("", selection: $state.settingsTab) {
+                    Text("Settings").tag(AppState.SettingsTab.general)
+                    Text("Setup Guide").tag(AppState.SettingsTab.setup)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+    }
+
+    private var setupGuideTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -126,8 +150,6 @@ struct OnboardingWindow: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        // #32: activated without a camera device is its own
-                        // state, not "waiting for approval".
                         if case .activatedNoDevice(let restartAttempted) = state.extensionState {
                             Text(restartAttempted ? OnboardingStrings.noDeviceAfterRestartBody
                                                   : OnboardingStrings.noDeviceBody)
@@ -171,7 +193,105 @@ struct OnboardingWindow: View {
             }
             .padding(24)
         }
-        .frame(minWidth: 520, minHeight: 560)
+    }
+}
+
+private struct SettingsGeneralTab: View {
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        Form {
+            Section("General") {
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { state.launchAtLogin },
+                    set: { state.setLaunchAtLogin($0) }))
+                if let error = state.launchAtLoginError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                if state.performsUpdateCheck {
+                    Toggle("Check for updates automatically", isOn: Binding(
+                        get: { state.checksForUpdatesAutomatically },
+                        set: { state.checksForUpdatesAutomatically = $0 }))
+                    HStack {
+                        Button(state.isCheckingForUpdates ? "Checking for updates…" : "Check for updates now") {
+                            state.checkForUpdatesNow()
+                        }
+                        .disabled(state.isCheckingForUpdates)
+                        Spacer()
+                        if let update = state.updateAvailable {
+                            Button("Download \(update.version)") {
+                                NSWorkspace.shared.open(update.url)
+                            }
+                        } else if let message = state.updateCheckMessage {
+                            Text(message)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+
+            Section("Camera Extension") {
+                LabeledContent("Status") {
+                    Label(state.extensionState.label, systemImage: extensionSymbol)
+                        .foregroundStyle(state.extensionState == .enabled ? .primary : .secondary)
+                }
+                if case .activatedNoDevice(let restartAttempted) = state.extensionState {
+                    Text(restartAttempted ? OnboardingStrings.noDeviceAfterRestartBody
+                                          : OnboardingStrings.noDeviceBody)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
+                    if case .activatedNoDevice = state.extensionState {
+                        Button(OnboardingStrings.restartExtensionButton) { state.restartExtension() }
+                    }
+                    Button(installTitle) { state.installExtension() }
+                    Button("Open System Settings") { state.openExtensionSettings() }
+                    Spacer()
+                    Button("Remove…", role: .destructive) { confirmRemoveExtension() }
+                }
+            }
+
+            Section("About") {
+                LabeledContent("Version", value: state.versionString)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var extensionSymbol: String {
+        switch state.extensionState {
+        case .enabled: return "checkmark.circle.fill"
+        case .waitingForUser, .requested, .verifyingDevice: return "hourglass"
+        case .notInstalled: return "circle"
+        case .activatedNoDevice, .error: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var installTitle: String {
+        switch state.extensionState {
+        case .waitingForUser, .requested, .verifyingDevice: return "Retry activation"
+        case .enabled, .activatedNoDevice: return "Reinstall"
+        case .notInstalled, .error: return "Activate"
+        }
+    }
+
+    private func confirmRemoveExtension() {
+        let alert = NSAlert()
+        alert.messageText = "Remove the TetherCam camera extension?"
+        alert.informativeText = "The camera \"TetherCam\" disappears from every app until you "
+            + "activate the extension again. macOS asks you to confirm the removal. "
+            + "Afterwards you can drag TetherCam.app to the Trash."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        state.removeExtension()
     }
 }
 
@@ -194,8 +314,9 @@ final class OnboardingWindowController {
         if window == nil {
             let hosting = NSHostingController(rootView: OnboardingWindow().environmentObject(state))
             let w = NSWindow(contentViewController: hosting)
-            w.title = OnboardingStrings.title
+            w.title = "TetherCam"
             w.styleMask = [.titled, .closable, .miniaturizable]
+            w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false
             w.center()
             window = w

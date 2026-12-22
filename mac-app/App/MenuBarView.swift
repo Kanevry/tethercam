@@ -9,103 +9,191 @@ struct MenuBarView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(state.extensionState.label, systemImage: extensionSymbol)
-            Label(cameraLabel, systemImage: "video")
-            Label(linkLabel, systemImage: "iphone")
-            Label("\(state.status.resolution)  \(String(format: "%.1f", state.status.fps)) fps",
-                  systemImage: "rectangle.dashed")
-            if let flowLabel {
-                Label(flowLabel, systemImage: flowSymbol)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            statusCard
+
             if state.showsCounters {
-                // Raw counters are diagnostics, not a health indicator: with no
-                // app reading the camera `dropped` climbs by one per frame by
-                // design (see PipelineStatus.noConsumer). Only --debug-tcp /
-                // --headless runs show them.
                 Label("received \(state.status.received)  pushed \(state.status.pushed)  "
                       + "dropped \(state.status.dropped)  queue \(state.status.sinkQueueCapacity)",
                       systemImage: "arrow.right.circle")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             if let debugTCP = state.debugTCP {
                 Label("Debug TCP \(debugTCP)", systemImage: "network")
-                    .foregroundStyle(.secondary)
-            }
-            if case .activatedNoDevice(let restartAttempted) = state.extensionState {
-                // #32: macOS says "activated" while no camera device exists.
-                // Name it and offer the deactivate/activate revival.
-                Text(restartAttempted ? OnboardingStrings.noDeviceAfterRestartBody
-                                      : OnboardingStrings.noDeviceBody)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            if case .activatedNoDevice = state.extensionState {
-                // The one maintenance action that belongs next to the status:
-                // in this state it is what the user has to do right now.
-                Button(OnboardingStrings.restartExtensionButton) { state.restartExtension() }
+
+            if state.extensionState != .enabled {
+                extensionBanner
             }
-            Divider()
-            Button(OnboardingStrings.menuItem) { state.showOnboarding() }
+
+            connectionSection
+
             if let update = state.updateAvailable {
-                // #27: the only update mechanism the app has — it points at the
-                // release page, downloading and installing stays manual.
-                Button("Update available: \(Self.displayVersion(update.version))") {
+                Button {
                     NSWorkspace.shared.open(update.url)
+                } label: {
+                    Label("Update available: \(Self.displayVersion(update.version))",
+                          systemImage: "arrow.down.circle.fill")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
             }
+
             Divider()
-            // #33: maintenance actions move off the top level — the overview
-            // shows status plus the two things a user opens daily.
-            Menu("Camera extension") {
-                if case .activatedNoDevice = state.extensionState {
-                    Button(OnboardingStrings.restartExtensionButton) { state.restartExtension() }
+
+            HStack {
+                Button {
+                    state.showSettings()
+                } label: {
+                    Label("Settings…", systemImage: "gearshape")
                 }
-                Button(installTitle) { state.installExtension() }
-                Button("Open Camera Extensions settings") { state.openExtensionSettings() }
-                Divider()
-                Button("Remove camera extension…") { confirmRemoveExtension() }
+                .keyboardShortcut(",")
+                .buttonStyle(.borderless)
+
+                Spacer()
+
+                Button("Quit") { NSApplication.shared.terminate(nil) }
+                    .keyboardShortcut("q")
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
             }
-            .fixedSize()
-            Menu("Settings") {
-                Toggle("Launch at Login", isOn: Binding(
-                    get: { state.launchAtLogin },
-                    set: { state.setLaunchAtLogin($0) }))
-                if let error = state.launchAtLoginError {
-                    Text(error)
-                }
-                if state.performsUpdateCheck {
-                    // Opt-out for the silent daily check only — the manual
-                    // check below keeps working while this is off.
-                    Toggle("Check for updates automatically", isOn: Binding(
-                        get: { state.checksForUpdatesAutomatically },
-                        set: { state.checksForUpdatesAutomatically = $0 }))
-                    Button(state.isCheckingForUpdates ? "Checking for updates…" : "Check for updates now") {
-                        state.checkForUpdatesNow()
-                    }
-                    .disabled(state.isCheckingForUpdates)
-                    if let message = state.updateCheckMessage {
-                        Text(message)
-                    }
-                }
-            }
-            .fixedSize()
-            Divider()
-            Text("TetherCam \(state.versionString)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button("Quit TetherCam") { NSApplication.shared.terminate(nil) }
-                .keyboardShortcut("q")
         }
-        .padding(12)
+        .padding(14)
         .frame(width: 320)
-        // The device can disappear while the app runs (#32); the activation
-        // watch only probes once, so re-probe whenever the menu is opened.
         .onAppear { state.refreshDevicePresence() }
     }
+
+    // MARK: - Sections
+
+    private var statusCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(statusDotColor)
+                    .frame(width: 9, height: 9)
+                Text(linkTitle)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer()
+                if let transport = state.status.transport {
+                    Label(transport.label, systemImage: transport == .wifi ? "wifi" : "cable.connector")
+                        .font(.caption2.weight(.medium))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(.quaternary))
+                }
+            }
+
+            Text(statusSubtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quinary))
+    }
+
+    @ViewBuilder
+    private var extensionBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(state.extensionState.label, systemImage: extensionSymbol)
+                .font(.caption.weight(.medium))
+            if case .activatedNoDevice(let restartAttempted) = state.extensionState {
+                Text(restartAttempted ? OnboardingStrings.noDeviceAfterRestartBody
+                                      : OnboardingStrings.noDeviceBody)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(OnboardingStrings.restartExtensionButton) { state.restartExtension() }
+                    .controlSize(.small)
+            }
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.14)))
+    }
+
+    private var connectionSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Connection", selection: Binding(
+                get: { state.connectionMode },
+                set: { state.setConnectionMode($0) }
+            )) {
+                Text("Auto").tag(AppState.ConnectionMode.auto)
+                Text("USB").tag(AppState.ConnectionMode.usb)
+                Text("Wi-Fi").tag(AppState.ConnectionMode.wifi)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            if state.connectionMode != .usb {
+                HStack(spacing: 6) {
+                    Image(systemName: "wifi")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Menu {
+                        if state.discoveredWifiDevices.isEmpty {
+                            Text("No iPhone found on Wi-Fi")
+                        } else {
+                            Button {
+                                state.selectWifiDevice(nil)
+                            } label: {
+                                if state.selectedWifiDevice == nil {
+                                    Label("Any Wi-Fi iPhone (automatic)", systemImage: "checkmark")
+                                } else {
+                                    Text("Any Wi-Fi iPhone (automatic)")
+                                }
+                            }
+                            ForEach(state.discoveredWifiDevices) { dev in
+                                Button {
+                                    state.selectWifiDevice(dev.name)
+                                } label: {
+                                    let label = "\(dev.name) (\(dev.host))"
+                                    if state.selectedWifiDevice == dev.name {
+                                        Label(label, systemImage: "checkmark")
+                                    } else {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
+                        Button(state.manualWifiHost.isEmpty
+                               ? "Connect by IP address…"
+                               : "Manual IP: \(state.manualWifiHost)…") {
+                            promptManualWifiHost()
+                        }
+                        if !state.manualWifiHost.isEmpty {
+                            Button("Clear manual IP") {
+                                state.setManualWifiHost("")
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(wifiTargetLabel)
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7).fill(.quinary))
+            }
+        }
+    }
+
+    // MARK: - Helpers
 
     /// Release tags carry a leading "v" ("v0.4.0"); the menu shows the plain
     /// number so it reads like the version row right below it.
@@ -113,55 +201,80 @@ struct MenuBarView: View {
         (tag.hasPrefix("v") || tag.hasPrefix("V")) ? String(tag.dropFirst()) : tag
     }
 
-    /// Deactivating the extension kills the virtual camera for every app, so it
-    /// asks first. macOS then requires its own confirmation on top.
-    private func confirmRemoveExtension() {
+    private func promptManualWifiHost() {
         let alert = NSAlert()
-        alert.messageText = "Remove the TetherCam camera extension?"
-        alert.informativeText = "The camera \"TetherCam\" disappears from every app until you "
-            + "activate the extension again. macOS asks you to confirm the removal. "
-            + "Afterwards you can drag TetherCam.app to the Trash."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Remove")
+        alert.messageText = "Connect to iPhone over Wi-Fi"
+        alert.informativeText = "Enter the iPhone's IP address (shown in TetherCam Settings > Diagnostics on the iPhone). Port 7878 is used unless you append :PORT."
+        alert.addButton(withTitle: "Connect")
         alert.addButton(withTitle: "Cancel")
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        input.placeholderString = "e.g. 192.168.1.42"
+        input.stringValue = state.manualWifiHost
+        alert.accessoryView = input
         NSApplication.shared.activate(ignoringOtherApps: true)
+        alert.window.initialFirstResponder = input
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        state.removeExtension()
+        state.setManualWifiHost(input.stringValue)
     }
 
-    /// The one sentence that replaces the drop counter: idle, flowing, or nothing.
-    private var flowLabel: String? {
-        if state.status.noConsumer {
-            return "Camera ready — no app is reading it yet. Pick \"TetherCam\" in Zoom, Teams, Meet or FaceTime."
-        }
-        if state.status.link == .streaming, state.status.camera == .ready, state.status.pushed > 0 {
-            return "Sending frames to the camera"
-        }
-        return nil
-    }
-
-    private var flowSymbol: String {
-        state.status.noConsumer ? "pause.circle" : "arrow.right.circle"
-    }
-
-    private var linkLabel: String {
+    private var statusDotColor: Color {
         switch state.status.link {
-        case .noDevice: return "No iPhone connected"
-        case .waiting: return "Waiting for the TetherCam app on the iPhone"
-        case .starting: return "Connecting to iPhone"
-        case .streaming: return "Streaming from iPhone"
-        case .incompatible: return "iPhone app version incompatible"
-        case .busy: return "iPhone is busy with another receiver"
+        case .streaming: return .green
+        case .starting, .waiting: return .orange
+        case .incompatible, .busy: return .red
+        case .noDevice: return .secondary
         }
     }
 
-    private var cameraLabel: String {
+    private var linkTitle: String {
+        switch state.status.link {
+        case .noDevice:
+            switch state.connectionMode {
+            case .auto: return "No iPhone connected"
+            case .usb: return "No iPhone on USB"
+            case .wifi: return "No iPhone on Wi-Fi"
+            }
+        case .waiting: return "Waiting for TetherCam on iPhone"
+        case .starting: return "Connecting to iPhone…"
+        case .streaming: return "Streaming from iPhone"
+        case .incompatible: return "iPhone app incompatible"
+        case .busy: return "iPhone busy with another receiver"
+        }
+    }
+
+    private var statusSubtitle: String {
+        if state.status.link == .streaming {
+            let fps = String(format: "%.1f", state.status.fps)
+            var parts = ["\(state.status.resolution)", "\(fps) fps"]
+            if state.status.noConsumer {
+                parts.append("Ready — pick \"TetherCam\" in an app")
+            } else if state.status.camera == .ready, state.status.pushed > 0 {
+                parts.append("Sending frames")
+            }
+            return parts.joined(separator: " · ")
+        }
         switch state.status.camera {
-        case .extensionMissing: return "Camera: extension not active"
-        case .waitingForUser: return "Camera: waiting for approval"
-        case .ready: return "Camera: ready"
+        case .ready: return "Virtual camera ready"
+        case .extensionMissing: return "Camera extension not active"
+        case .waitingForUser: return "Waiting for extension approval"
         case .error(let message): return "Camera: \(message)"
         }
+    }
+
+    private var wifiTargetLabel: String {
+        if !state.manualWifiHost.isEmpty {
+            return "IP: \(state.manualWifiHost)"
+        }
+        if let selected = state.selectedWifiDevice {
+            if let match = state.discoveredWifiDevices.first(where: { $0.name == selected }) {
+                return "\(match.name) (\(match.host))"
+            }
+            return selected
+        }
+        if let first = state.discoveredWifiDevices.first {
+            return "Auto: \(first.name) (\(first.host))"
+        }
+        return "Searching Wi-Fi… or enter IP"
     }
 
     private var extensionSymbol: String {
@@ -170,14 +283,6 @@ struct MenuBarView: View {
         case .waitingForUser, .requested, .verifyingDevice: return "hourglass"
         case .notInstalled: return "circle"
         case .activatedNoDevice, .error: return "exclamationmark.triangle"
-        }
-    }
-
-    private var installTitle: String {
-        switch state.extensionState {
-        case .waitingForUser, .requested, .verifyingDevice: return "Retry camera extension activation"
-        case .enabled, .activatedNoDevice: return "Reinstall camera extension"
-        case .notInstalled, .error: return "Activate camera extension"
         }
     }
 }

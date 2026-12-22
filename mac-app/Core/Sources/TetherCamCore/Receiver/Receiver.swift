@@ -20,6 +20,8 @@ import TetherCamContract
 public final class Receiver: @unchecked Sendable {
 
     public var onState: (@Sendable (LinkState) -> Void)?
+    /// Fires when the active transport changes (`nil` when disconnected).
+    public var onTransport: (@Sendable (TransportKind?) -> Void)?
     /// Fires on every CONFIG whose geometry changed: (width, height, fps).
     public var onConfig: (@Sendable (Int, Int, Int) -> Void)?
     /// Decoded frame (scaled to the contract format when `scaleToContract`) and its
@@ -48,6 +50,7 @@ public final class Receiver: @unchecked Sendable {
     private var missedPongs = 0
     private var lastRttMs: Double?
     private var winFrames = 0, winBytes = 0, keyframes = 0
+    private var activeTransport: TransportKind = .usb
 
     public init(config: ReceiverConfig) {
         self.config = config
@@ -139,11 +142,14 @@ public final class Receiver: @unchecked Sendable {
             case .success(let c):
                 failures = 0
                 fd = c.fd
+                activeTransport = c.transport
                 Transport.tuneSocket(fd, sendTimeoutMs: config.sendTimeoutMs)
+                onTransport?(c.transport)
                 setState(.starting)
-                log("connected to \(c.peer)")
+                log("connected to \(c.peer) via \(c.transport.label)")
                 let outcome = runSession(peer: c.peer)
                 closeSession()
+                onTransport?(nil)
                 switch outcome {
                 case .peerClosed:
                     sleepInterruptible(ms: Int(config.peerClosedDelay * 1000))
@@ -303,8 +309,21 @@ public final class Receiver: @unchecked Sendable {
             } catch {
                 log("sending CLIENT_INFO failed (non-fatal): \(error)")
             }
-            let start = StartMessage(cameraId: camId, width: config.width, height: config.height,
-                                     fps: config.fps, bitrateKbps: config.bitrateKbps,
+            let reqWidth: UInt16
+            let reqHeight: UInt16
+            let reqBitrate: UInt32
+            if config.adaptiveQuality {
+                switch activeTransport {
+                case .usb:
+                    reqWidth = 3840; reqHeight = 2160; reqBitrate = 35_000
+                case .wifi:
+                    reqWidth = 1920; reqHeight = 1080; reqBitrate = 20_000
+                }
+            } else {
+                reqWidth = config.width; reqHeight = config.height; reqBitrate = config.bitrateKbps
+            }
+            let start = StartMessage(cameraId: camId, width: reqWidth, height: reqHeight,
+                                     fps: config.fps, bitrateKbps: reqBitrate,
                                      flags: config.startFlags)
             do { try send(.start(start)) } catch {
                 log("sending START failed: \(error)")

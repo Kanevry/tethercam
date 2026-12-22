@@ -17,12 +17,17 @@ SETTINGS_URL="x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
 say() { printf 'install-local: %s\n' "$*"; }
 
 if [[ "${1:-}" != "--skip-build" ]]; then
-  say "building Release"
-  (cd "$MAC_APP" && xcodegen generate >/dev/null)
-  (cd "$MAC_APP" && xcodebuild -scheme TetherCam -configuration Release \
-      -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-      -derivedDataPath build build CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=G3QZ66475M \
-      -quiet)
+  if command -v xcodebuild >/dev/null 2>&1 && xcodebuild -version >/dev/null 2>&1; then
+    say "building Release (xcodebuild)"
+    (cd "$MAC_APP" && xcodegen generate >/dev/null)
+    (cd "$MAC_APP" && xcodebuild -scheme TetherCam -configuration Release \
+        -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+        -derivedDataPath build build CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=G3QZ66475M \
+        -quiet)
+  else
+    say "building Release (command-line tools, no Xcode)"
+    bash "$MAC_APP/scripts/build-cli.sh"
+  fi
 fi
 [[ -d "$BUILT" ]] || { say "ERROR: $BUILT missing"; exit 1; }
 

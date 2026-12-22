@@ -84,6 +84,33 @@ public final class UsbServer {
         }
     }
 
+    /// Returns the device's current Wi-Fi IPv4 address (`en0`) if available.
+    public static func localWiFiAddress() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+        var fallback: String?
+        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let cur = ptr {
+            defer { ptr = cur.pointee.ifa_next }
+            let flags = Int32(cur.pointee.ifa_flags)
+            guard (flags & (IFF_UP | IFF_RUNNING)) == (IFF_UP | IFF_RUNNING),
+                  (flags & IFF_LOOPBACK) == 0,
+                  let addr = cur.pointee.ifa_addr,
+                  addr.pointee.sa_family == UInt8(AF_INET) else { continue }
+            var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            let rc = getnameinfo(addr, socklen_t(addr.pointee.sa_len),
+                                 &hostname, socklen_t(hostname.count),
+                                 nil, 0, NI_NUMERICHOST)
+            guard rc == 0 else { continue }
+            let ip = String(cString: hostname)
+            let name = String(cString: cur.pointee.ifa_name)
+            if name == "en0" { return ip }
+            if fallback == nil { fallback = ip }
+        }
+        return fallback
+    }
+
     // MARK: - Lifecycle
 
     public func start() {
@@ -96,6 +123,7 @@ public final class UsbServer {
                     .noDelay = true
                 let l = try NWListener(using: params,
                                        on: NWEndpoint.Port(rawValue: Iucm.defaultPort)!)
+                l.service = NWListener.Service(name: UIDevice.current.name, type: "_tethercam._tcp")
                 l.stateUpdateHandler = { [weak self] state in
                     self?.onListenerState?("\(state)")
                 }
