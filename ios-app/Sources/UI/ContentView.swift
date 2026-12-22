@@ -156,6 +156,7 @@ struct ContentView: View {
     @AppStorage("preferredCameraId") private var preferredCameraId = 0
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
+    @State private var screenBlackout = false
     @State private var showForegroundBanner = false
     @State private var wasBackgrounded = false
     /// Name of the lens just switched to by double-tap; nil hides the toast.
@@ -202,6 +203,16 @@ struct ContentView: View {
                                muted: model.audioMuted)
                     Spacer()
                     Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { screenBlackout = true }
+                    } label: {
+                        Image(systemName: "moon.fill")
+                            .font(.title3)
+                            .padding(10)
+                            .background(Circle().fill(.black.opacity(0.45)))
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityLabel(Text("preview.blackout"))
+                    Button {
                         showSettings = true
                     } label: {
                         Image(systemName: "gearshape.fill")
@@ -231,6 +242,24 @@ struct ContentView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
+
+            if screenBlackout {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    VStack {
+                        Spacer()
+                        Text("preview.blackoutHint")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.25))
+                            .padding(.bottom, 32)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.2)) { screenBlackout = false }
+                }
+                .transition(.opacity)
+            }
         }
         .statusBarHidden(true)
         .onAppear {

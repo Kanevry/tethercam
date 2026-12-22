@@ -12,6 +12,8 @@
 "hint.firstRun" = "Öffne am Mac die TetherCam-App (die Kamera erscheint als TetherCam in Zoom, Teams, Meet, FaceTime) oder OBS mit dem TetherCam-Plugin.";
 "banner.foreground" = "Die App muss im Vordergrund bleiben.";
 "preview.doubleTapHint" = "Doppeltippen wechselt die Kamera";
+"preview.blackout" = "Bildschirm abdunkeln";
+"preview.blackoutHint" = "Tippen, um die Vorschau anzuzeigen";
 
 "perm.denied.title" = "Kamerazugriff verweigert";
 "perm.denied.body" = "Ohne Kamera kann TetherCam kein Bild senden.";
